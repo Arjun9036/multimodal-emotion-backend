@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+torch==2.2.1
+transformers
+moviepy
+opencv-python-headless
+numpy
+ffmpeg-python
+huggingface_hub
+openai
+python-multipart
+python-dotenv
+tqdm

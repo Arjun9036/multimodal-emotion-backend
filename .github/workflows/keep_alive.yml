@@ -1,0 +1,16 @@
+name: Keep HuggingFace Space Alive
+
+on:
+  schedule:
+    - cron: "0 */4 * * *"   # runs every 4 hours
+  workflow_dispatch:          # lets you trigger it manually too
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping HuggingFace Space
+        run: |
+          curl -s -o /dev/null -w "Status: %{http_code}" \
+            https://arjun9036-multimodal-emotion-backend.hf.space/
+          echo " — Space pinged successfully!"

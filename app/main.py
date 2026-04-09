@@ -1,4 +1,5 @@
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 from typing import Optional
 
@@ -7,6 +8,15 @@ from .model_wrapper import predict_from_video
 from .openai_client import generate_recommendations
 
 app = FastAPI(title="Multimodal Emotion Detection API")
+
+# Allow the React frontend to reach the API
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Lock down to specific origin in production
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.post("/predict")
@@ -65,6 +75,8 @@ async def predict(
     return JSONResponse({
         "predicted_emotion": predicted_emotion,
         "confidence": confidence,
+        "probabilities_breakdown": prediction.get("probabilities_breakdown", {}),
+        "transcribed_text": prediction.get("transcribed_text", ""),
         "user_emotion": user_emotion,
         "match": match,
         "recommendations": recommendations,

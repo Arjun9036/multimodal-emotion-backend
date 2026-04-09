@@ -2,6 +2,8 @@ import os
 import uuid
 import subprocess
 import tempfile
+import base64
+import cv2
 
 TMP_DIR = "/tmp/multimodal_backend"
 os.makedirs(TMP_DIR, exist_ok=True)
@@ -34,17 +36,18 @@ def save_upload_and_trim(file_bytes, filename, start=None, end=None):
     if end - start > 300:
         end = start + 300.0
 
+    # If there is no trimming needed, just return the raw input file directly
+    if start == 0 and end >= duration:
+        return input_path, duration
+
     output_path = os.path.join(TMP_DIR, f"trimmed_{uuid.uuid4().hex}.mp4")
 
     # Build a clean ffmpeg command:
-    # - maps only first video and first audio stream
-    # - forces re-encode (avoids "At least one output file" issue)
     ffmpeg_cmd = [
         "ffmpeg", "-y",
         "-ss", str(start),
         "-to", str(end),
         "-i", input_path,
-        "-map", "0:v:0", "-map", "0:a:0?",
         "-c:v", "libx264", "-preset", "ultrafast",
         "-c:a", "aac", "-b:a", "128k",
         "-ac", "2",  # force stereo
@@ -61,3 +64,37 @@ def save_upload_and_trim(file_bytes, filename, start=None, end=None):
         raise RuntimeError("ffmpeg trimming succeeded but output file is empty.")
 
     return output_path, end - start
+
+def extract_base64_frames(video_path: str, max_frames: int = 4) -> list:
+    """
+    Extracts equidistant frames from a video and encodes them as base64 JPEG strings
+    to be sent to OpenAI's Vision model for contextual feedback.
+    """
+    base64_frames = []
+    try:
+        cap = cv2.VideoCapture(video_path)
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        if total_frames > 0:
+            step = max(total_frames // max_frames, 1)
+            for i in range(0, total_frames, step):
+                cap.set(cv2.CAP_PROP_POS_FRAMES, i)
+                ret, frame = cap.read()
+                if ret:
+                    # Resize to prevent massive payload sizes (e.g. 512px height)
+                    height, width = frame.shape[:2]
+                    new_height = 512
+                    new_width = int((new_height / height) * width)
+                    resized_frame = cv2.resize(frame, (new_width, new_height))
+                    
+                    # Encode as JPEG
+                    _, buffer = cv2.imencode('.jpg', resized_frame)
+                    b64_string = base64.b64encode(buffer).decode('utf-8')
+                    base64_frames.append(f"data:image/jpeg;base64,{b64_string}")
+                    
+                    if len(base64_frames) == max_frames:
+                        break
+        cap.release()
+    except Exception as e:
+        print(f"⚠️ Base64 Frame Extraction failed: {e}")
+        
+    return base64_frames

@@ -1,7 +1,9 @@
 # app/openai_client.py
 import os
 from openai import OpenAI
+from dotenv import load_dotenv
 
+load_dotenv()
 client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
 def generate_recommendations(prediction: dict, user_emotion: str) -> dict:
@@ -19,8 +21,9 @@ def generate_recommendations(prediction: dict, user_emotion: str) -> dict:
 
     user_prompt = f"""
     The speaker intended to express **{user_emotion}**, but the multimodal model predicted **{prediction['predicted_emotion']}**.
-    Model confidence: {prediction.get('confidence')}
-    Modalities observed: {prediction.get('modalities', {})}
+    Model confidence: {prediction.get('confidence')}%
+    Text Spoken (Transcribed): "{prediction.get('transcribed_text', 'No speech detected.')}"
+    Probability Breakdown: {prediction.get('probabilities_breakdown', dict())}
 
     Please provide feedback with the following structure:
 
@@ -45,13 +48,33 @@ def generate_recommendations(prediction: dict, user_emotion: str) -> dict:
     `KEY SUMMARY:` (example: KEY SUMMARY: Add more vocal energy and maintain open body posture to express enthusiasm.)
     """
 
+    # Prepare the message payload for GPT-4o (Vision supported)
+    messages = [
+        {"role": "system", "content": system_prompt}
+    ]
+
+    # Handle text + image multimodal array
+    content_payload = [{"type": "text", "text": user_prompt}]
+    
+    # Inject extracted frames if they exist
+    frames = prediction.get("base64_frames", [])
+    if frames:
+        print(f"👁️ Sending {len(frames)} frames to GPT-4o Vision...")
+        for b64 in frames:
+            content_payload.append({
+                "type": "image_url",
+                "image_url": {
+                    "url": b64,
+                    "detail": "low"  # 'low' saves tokens and speeds up inference
+                }
+            })
+            
+    messages.append({"role": "user", "content": content_payload})
+
     try:
         response = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt}
-            ],
+            model="gpt-4o",  # Upgraded to full 4o for best multi-modal vision
+            messages=messages,
             max_tokens=800,
             temperature=0.7
         )
@@ -61,8 +84,9 @@ def generate_recommendations(prediction: dict, user_emotion: str) -> dict:
         # Extract KEY SUMMARY line if present
         key_summary = None
         for line in full_text.splitlines():
-            if line.strip().startswith("KEY SUMMARY:"):
-                key_summary = line.strip().replace("KEY SUMMARY:", "").strip()
+            clean_line = line.replace('`', '').strip()
+            if clean_line.startswith("KEY SUMMARY:"):
+                key_summary = clean_line.replace("KEY SUMMARY:", "").strip()
                 break
 
         return {

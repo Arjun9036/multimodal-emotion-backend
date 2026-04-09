@@ -9,7 +9,7 @@ FROM python:3.10-slim
 # System dependencies
 # -----------------------------
 RUN apt-get update && \
-    apt-get install -y ffmpeg git-lfs build-essential && \
+    apt-get install -y ffmpeg git-lfs build-essential libsndfile1 && \
     rm -rf /var/lib/apt/lists/*
 
 # -----------------------------
@@ -32,15 +32,8 @@ COPY . /app
 # Environment setup
 # -----------------------------
 ENV PYTHONUNBUFFERED=1
-# Hugging Face Spaces sets $PORT automatically (usually 7860)
 ENV PORT=7860
-# Optional: HF Hub model repo env var (set via Space Secrets)
-ENV HF_MODEL_REPO="your-username/best-multimodal-model"
-
-# -----------------------------
-# Startup log info
-# -----------------------------
-RUN echo "🎬 Docker image for Multimodal Emotion Backend built successfully!"
+ENV MODEL_PATH="/app/best_fusion_model.pth"
 
 # -----------------------------
 # Expose and Run
